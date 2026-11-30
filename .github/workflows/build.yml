@@ -76,47 +76,57 @@ jobs:
         run: sudo softwareupdate --install-rosetta --agree-to-license
 
       - name: Test de démarrage (smoke test)
-        continue-on-error: true
         run: |
-          set +e
+          set -u
           echo "système : $(sw_vers -productVersion) $(uname -m), session : $(launchctl managername 2>/dev/null)"
-          essai() {
+          echecs=0
+          resume=""
+
+          verifier() {
             label=$1
             bin=$2
-            shift 2
+            attendu=$3
+            shift 3
             f=$(mktemp)
             rm -f "$f"
             ( export "$@" QUILL_SMOKE_FILE="$f" QUILL_SMOKE_EXIT=1
               "$bin" > "/tmp/$label.log" 2>&1 )
             code=$?
-            { printf 'variante=%s code=%s\n' "$label" "$code"
-              tail -n 12 "/tmp/$label.log" 2>/dev/null
-              printf '... (fin de la trace)\n'
-              tail -n 25 "$f" 2>/dev/null
-            } > "/tmp/$label.txt"
-            head -c 2600 "/tmp/$label.txt"
-            esc=$(head -c 2600 "/tmp/$label.txt" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
-            echo "::notice title=demarrage-$label::$esc"
-          }
-          essai intel-manuel dist/Quill.app/Contents/MacOS/quill QUILL_NO_MANUAL_LAUNCH=0
-          essai intel-auto dist/Quill.app/Contents/MacOS/quill QUILL_NO_MANUAL_LAUNCH=1
-          essai natif-intel target/x86_64-apple-darwin/release/quill QUILL_NO_MANUAL_LAUNCH=0
-          essai natif-hote target/release/quill QUILL_NO_MANUAL_LAUNCH=0
+            ok=1
+            grep -q '^phase=alive$' "$f" 2>/dev/null || ok=0
+            grep -q '^window=1$' "$f" 2>/dev/null || ok=0
+            grep -q '^text_view=1$' "$f" 2>/dev/null || ok=0
+            [ "$code" -eq 0 ] || ok=0
 
-      - name: Diagnostic des levées d'exception (lldb)
-        continue-on-error: true
-        run: |
-          set +e
-          perl -e 'alarm 120; exec @ARGV' lldb --batch \
-            -o 'breakpoint set -r "cxa_throw|objc_exception_throw"' \
-            -o 'run' \
-            -o 'thread backtrace' \
-            -o 'quit' \
-            -- target/release/quill > /tmp/lldb.log 2>&1
-          echo "lldb code=$?"
-          grep -v '^\s*$' /tmp/lldb.log | head -50
-          esc=$(head -c 2800 /tmp/lldb.log | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
-          echo "::notice title=lldb::$esc"
+            if [ "$attendu" = "obligatoire" ] && [ $ok -ne 1 ]; then
+              echecs=$((echecs + 1))
+            fi
+
+            resume="${resume}${label} : code=${code} demarrage=$([ $ok -eq 1 ] && echo OK || echo ÉCHEC)\n"
+            echo "--- $label (code=$code, démarrage=$([ $ok -eq 1 ] && echo OK || echo ÉCHEC)) ---"
+            tail -n 6 "/tmp/$label.log" 2>/dev/null
+            grep -v '^stage=' "$f" 2>/dev/null || true
+          }
+
+          verifier natif-hote target/release/quill obligatoire
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            verifier intel-bundle dist/Quill.app/Contents/MacOS/quill obligatoire
+            verifier intel-cible target/x86_64-apple-darwin/release/quill obligatoire
+          else
+            verifier intel-bundle dist/Quill.app/Contents/MacOS/quill indicatif
+            echo "::warning::Rosetta indisponible : binaire Intel non exécuté sur ce runner"
+          fi
+          verifier natif-auto target/release/quill obligatoire QUILL_NO_MANUAL_LAUNCH=1
+
+          printf '%b' "$resume"
+          esc=$(printf '%b' "$resume" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
+          echo "::notice title=Tests de démarrage::$esc"
+
+          if [ "$echecs" -ne 0 ]; then
+            echo "::error::$echecs test(s) de démarrage en échec"
+            exit 1
+          fi
+          echo "✓ Quill démarre, construit sa fenêtre et quitte proprement"
 
       - name: Publier l'archive
         uses: actions/upload-artifact@v4

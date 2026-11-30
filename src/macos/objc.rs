@@ -120,8 +120,15 @@ fn smoke_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var_os("QUILL_SMOKE_FILE").is_some())
 }
 
+/// Trace sélecteur par sélecteur : très bavarde, réservée au diagnostic
+/// (`QUILL_TRACE=1` en plus de `QUILL_SMOKE_FILE`).
+fn trace_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("QUILL_TRACE").is_some())
+}
+
 fn trace_selector(selector: Sel) {
-    if !smoke_enabled() {
+    if !trace_enabled() {
         return;
     }
     let raw = unsafe { sel_getName(selector) };

@@ -125,6 +125,30 @@ cargo test                     # 36 tests de la logique
 cargo check --features ffi-check   # type-check de la couche Objective-C
 ```
 
+### Vérification automatique
+
+Le workflow `.github/workflows/build.yml` s'exécute sur un runner macOS à chaque
+poussée :
+
+1. `cargo test` (36 tests) et `cargo check --features ffi-check` ;
+2. compilation croisée vers `x86_64-apple-darwin`, fabrication du bundle, puis
+   contrôle avec `lipo -info` — la CI échoue si le binaire publié n'est pas
+   Intel ;
+3. **test de démarrage réel** : l'application est lancée, doit ouvrir sa fenêtre,
+   écrire son rapport de diagnostic puis quitter avec le code 0 (le binaire Intel
+   est exécuté via Rosetta sur les runners Apple Silicon) ;
+4. publication de `Quill-macos-x86_64.zip` et, sur un tag `v*`, de la release.
+
+Les variables d'environnement suivantes servent à ce diagnostic (sans effet en
+usage normal) :
+
+| Variable | Effet |
+| --- | --- |
+| `QUILL_SMOKE_FILE` | écrit les étapes du démarrage puis un rapport (`phase=alive`, titre, nombre de segments stylés…) dans ce fichier |
+| `QUILL_SMOKE_EXIT` | avec la précédente : quitte proprement dès le rapport écrit |
+| `QUILL_NO_MANUAL_LAUNCH` | `1` : laisse `-[NSApplication run]` appeler `finishLaunching` |
+| `QUILL_TRACE` | journalise chaque sélecteur Objective-C envoyé (très bavard) |
+
 ## Limites connues
 
 - Quill est volontairement mono-fenêtre : un document à la fois (ouverture
@@ -133,6 +157,11 @@ cargo check --features ffi-check   # type-check de la couche Objective-C
   la réactivité de la frappe (le texte reste parfaitement éditable).
 - L'export HTML gère le Markdown courant (titres, emphase, code, listes,
   citations, liens, règles) — pas encore les tableaux ni les images.
+- Si AppKit lève une exception Objective-C, elle traverse une frame Rust et le
+  processus s'arrête (Rust ne sait pas rattraper une exception étrangère). Le
+  journal `QUILL_TRACE`/`QUILL_SMOKE_FILE` et le préprocesseur d'exceptions
+  branché en mode diagnostic permettent de retrouver l'appel fautif — c'est
+  ainsi qu'a été corrigée la création des minuteries.
 
 ## Licence
 
