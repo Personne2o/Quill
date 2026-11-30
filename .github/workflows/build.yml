@@ -19,10 +19,32 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Tests de la logique
-        run: cargo test --verbose
+        run: |
+          set +e
+          cargo test --verbose > /tmp/test.log 2>&1
+          code=$?
+          cat /tmp/test.log
+          if [ $code -ne 0 ]; then
+            python3 - <<'PY'
+          text = open("/tmp/test.log", errors="ignore").read()[-6000:]
+          print("::error::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+          PY
+            exit $code
+          fi
 
       - name: Vérification de la couche AppKit
-        run: cargo check --features ffi-check --verbose
+        run: |
+          set +e
+          cargo check --features ffi-check --verbose > /tmp/check.log 2>&1
+          code=$?
+          cat /tmp/check.log
+          if [ $code -ne 0 ]; then
+            python3 - <<'PY'
+          text = open("/tmp/check.log", errors="ignore").read()[-6000:]
+          print("::error::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+          PY
+            exit $code
+          fi
 
       - name: Construire le bundle
         run: ./scripts/bundle-macos.sh
