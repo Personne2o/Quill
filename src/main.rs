@@ -6,10 +6,7 @@
 
 // Hors macOS, seule la logique est compilée : les modules « métier » ne sont
 // alors utilisés que par les tests, d'où cette dérogation ciblée.
-#![cfg_attr(
-    not(any(target_os = "macos", feature = "ffi-check")),
-    allow(dead_code)
-)]
+#![cfg_attr(not(any(target_os = "macos", feature = "ffi-check")), allow(dead_code))]
 
 mod doc;
 mod markdown;
@@ -35,6 +32,8 @@ fn main() {
                 println!("Quill {VERSION}");
                 return;
             }
+            // LaunchServices ajoute parfois « -psn_0_12345 » : sans intérêt ici.
+            other if other.starts_with("-psn_") => {}
             other if other.starts_with('-') => {
                 eprintln!("Option inconnue : {other}\n");
                 print_help();

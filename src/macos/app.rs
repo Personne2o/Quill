@@ -686,6 +686,24 @@ extern "C" fn cb_text_did_change(_this: Id, _cmd: objc::Sel, _notification: Id) 
     objc::guard("textDidChange:", || with_app(|app| app.on_text_change()));
 }
 
+/// `application:openFile:` — double-clic sur un fichier dans le Finder.
+extern "C" fn cb_open_file(_this: Id, _cmd: objc::Sel, _sender: Id, filename: Id) -> i8 {
+    let _pool = objc::Pool::new();
+    let mut opened = false;
+    objc::guard("application:openFile:", || {
+        let path = ns::string_from(filename);
+        if !path.is_empty() && confirm_discard() {
+            open_path(Path::new(&path));
+            opened = true;
+        }
+    });
+    if opened {
+        1
+    } else {
+        0
+    }
+}
+
 extern "C" fn cb_window_did_resize(_this: Id, _cmd: objc::Sel, _notification: Id) {
     let _pool = objc::Pool::new();
     objc::guard("windowDidResize:", || {
