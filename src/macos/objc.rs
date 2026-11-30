@@ -113,6 +113,7 @@ pub fn sel(name: &str) -> Sel {
 macro_rules! define_send {
     ($name:ident $(, $arg:ident : $ty:ident)*) => {
         /// Envoie un message Objective-C et renvoie `R`.
+        #[allow(clippy::too_many_arguments)]
         #[inline]
         pub unsafe fn $name<R $(, $ty)*>(obj: Id, sel: Sel $(, $arg: $ty)*) -> R {
             let f: extern "C" fn(Id, Sel $(, $ty)*) -> R =

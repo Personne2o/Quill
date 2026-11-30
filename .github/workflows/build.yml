@@ -9,9 +9,9 @@ on:
 
 jobs:
   build-macos-intel:
-    # Runner macOS Intel (x86_64). Si ce label n'est plus proposé par GitHub,
-    # remplacez-le par un autre runner Intel ou lancez le script localement.
-    runs-on: macos-15-intel
+    # « macos-15 » est l'image GitHub x86_64 (Intel) ; « macos-15-arm64 » est la
+    # variante Apple Silicon. Si le label évolue, lancez le script localement.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 

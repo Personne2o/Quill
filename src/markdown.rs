@@ -170,7 +170,7 @@ fn style_line(
         hash_count += 1;
         probe += 1;
     }
-    if hash_count >= 1 && hash_count <= 6 && (probe >= line.len() || line[probe] == ' ') {
+    if (1..=6).contains(&hash_count) && (probe >= line.len() || line[probe] == ' ') {
         heading = hash_count as u8;
         let prefix_end = if probe < line.len() { probe + 1 } else { probe };
         for idx in cursor..prefix_end.min(end) {

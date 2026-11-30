@@ -475,9 +475,7 @@ pub fn apply_heading(level: u8) {
 
         let level = level.min(6);
         let toggling_off = (hashes as u8) == level || (level == 0 && hashes == 0);
-        let new_prefix = if toggling_off {
-            String::new()
-        } else if level == 0 {
+        let new_prefix = if toggling_off || level == 0 {
             String::new()
         } else {
             format!("{} ", "#".repeat(level as usize))
