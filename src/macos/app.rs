@@ -751,6 +751,56 @@ extern "C" fn cb_should_terminate_after_last_window(_this: Id, _cmd: objc::Sel, 
     1
 }
 
+/// Vérification de démarrage automatisable (utilisée par la CI) : appelée par
+/// une minuterie une fois la boucle d'événements lancée. Écrit un rapport si
+/// `QUILL_SMOKE_FILE` est défini et quitte l'application si `QUILL_SMOKE_EXIT`
+/// l'est aussi.
+extern "C" fn cb_smoke_check(_this: Id, _cmd: objc::Sel, _timer: Id) {
+    let _pool = objc::Pool::new();
+    objc::guard("smokeCheck:", || {
+        let report = with_app(|app| {
+            let text = app.current_text();
+            let stats = stats::analyze(&text);
+            let runs = markdown::styled_runs(&text).len();
+            format!(
+                "phase=alive\n\
+                 window={}\n\
+                 text_view={}\n\
+                 title={:?}\n\
+                 characters={}\n\
+                 words={}\n\
+                 styled_runs={}\n\
+                 subtitle_supported={}\n\
+                 appearance={}\n\
+                 version={}\n",
+                u8::from(!app.window.is_null()),
+                u8::from(!app.text_view.is_null()),
+                ns::get_str(app.window, "title"),
+                stats.characters,
+                stats.words,
+                runs,
+                u8::from(objc::responds_to(app.window, "setSubtitle:")),
+                app.settings.appearance.as_str(),
+                env!("CARGO_PKG_VERSION"),
+            )
+        });
+
+        if let Some(path) = std::env::var_os("QUILL_SMOKE_FILE") {
+            if let Err(err) = std::fs::write(&path, &report) {
+                eprintln!("[quill] rapport de démarrage non écrit : {err}");
+            }
+            eprintln!("[quill] rapport de démarrage :\n{report}");
+        }
+
+        if std::env::var_os("QUILL_SMOKE_EXIT").is_some() {
+            let app = with_app(|state| state.app);
+            unsafe {
+                let _: () = send1(app, sel("terminate:"), app);
+            }
+        }
+    });
+}
+
 extern "C" fn cb_autosave_timer(_this: Id, _cmd: objc::Sel, _timer: Id) {
     let _pool = objc::Pool::new();
     objc::guard("autosaveTimerFired:", || {
@@ -1054,6 +1104,18 @@ pub fn run(initial: Option<PathBuf>) {
         let _: () = send1(window, sel("makeKeyAndOrderFront:"), objc::null());
         let _: () = send1(app, sel("activateIgnoringOtherApps:"), true);
         window::focus(text_view);
+
+        if std::env::var_os("QUILL_SMOKE_FILE").is_some() {
+            // Laisse à AppKit le temps de finir l'installation de la fenêtre.
+            let _: Id = send4(
+                class("NSTimer"),
+                sel("scheduledTimerWithTimeInterval:target:selector:repeats:"),
+                1.5f64,
+                delegate,
+                sel("smokeCheck:"),
+                false,
+            );
+        }
 
         let _: () = send0(app, sel("run"));
     }
