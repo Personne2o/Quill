@@ -1138,8 +1138,12 @@ pub fn run(initial: Option<PathBuf>) {
         }
 
         // Équivalent de ce que fait NSApplicationMain avant de lancer la boucle.
-        smoke_mark("18 finishLaunching");
-        ns::call0(app, "finishLaunching");
+        // `-run` appelle `finishLaunching` de lui-même ; l'appel explicite peut
+        // être désactivé pour le diagnostic (QUILL_NO_MANUAL_LAUNCH).
+        if std::env::var_os("QUILL_NO_MANUAL_LAUNCH").is_none() {
+            smoke_mark("18 finishLaunching");
+            ns::call0(app, "finishLaunching");
+        }
         smoke_mark("19 makeKeyAndOrderFront");
         let _: () = send1(window, sel("makeKeyAndOrderFront:"), objc::null());
         smoke_mark("20 activate");

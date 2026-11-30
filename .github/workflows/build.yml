@@ -53,26 +53,23 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          report=$(mktemp)
-          rm -f "$report"
-          QUILL_SMOKE_FILE="$report" QUILL_SMOKE_EXIT=1 \
-            ./dist/Quill.app/Contents/MacOS/quill > /tmp/run.log 2>&1
-          code=$?
-          echo "--- code de sortie : $code ---"
-          echo "--- sortie du programme ---"
-          cat /tmp/run.log
-          echo "--- rapport de démarrage ---"
-          cat "$report" 2>/dev/null
-          echo "--- fin ---"
-          summary=$(printf 'code=%s\n%s\n%s' "$code" \
-            "$(cat /tmp/run.log 2>/dev/null)" "$(cat "$report" 2>/dev/null)" | head -c 3000)
-          esc=$(printf '%s' "$summary" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
-          echo "::notice title=Rapport de démarrage::$esc"
-          if [ ! -s "$report" ]; then
-            echo "::warning::Quill n'a pas pu démarrer dans l'environnement du runner"
-          elif [ "$code" -ne 0 ]; then
-            echo "::error::Quill s'est arrêté avec le code $code"
-          fi
+          echo "système : $(sw_vers -productVersion) $(uname -m), session : $(launchctl managername 2>/dev/null)"
+          essai() {
+            label=$1; shift
+            f=$(mktemp); rm -f "$f"
+            ( export "$@" QUILL_SMOKE_FILE="$f" QUILL_SMOKE_EXIT=1
+              ./dist/Quill.app/Contents/MacOS/quill > "/tmp/$label.log" 2>&1 )
+            code=$?
+            { printf 'variante=%s code=%s\n' "$label" "$code"
+              cat "/tmp/$label.log" 2>/dev/null
+              cat "$f" 2>/dev/null
+            } > "/tmp/$label.txt"
+            head -c 2500 "/tmp/$label.txt"
+            esc=$(head -c 2500 "/tmp/$label.txt" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
+            echo "::notice title=demarrage-$label::$esc"
+          }
+          essai manuel QUILL_NO_MANUAL_LAUNCH=0
+          essai automatique QUILL_NO_MANUAL_LAUNCH=1
 
       - name: Diagnostic des exceptions AppKit (lldb)
         continue-on-error: true
