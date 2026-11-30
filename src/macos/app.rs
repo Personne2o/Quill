@@ -6,7 +6,7 @@
 
 #![allow(non_snake_case)]
 
-use super::objc::{class, sel, send0, send1, send2, send4, Id, NSRange};
+use super::objc::{class, sel, send0, send1, send2, send5, Id, NSRange};
 use super::text::Styler;
 use super::window::{self, MenuHandles};
 use super::{ns, objc};
@@ -214,12 +214,13 @@ impl App {
             return;
         }
         unsafe {
-            let timer: Id = send4(
+            let timer: Id = send5(
                 class("NSTimer"),
-                sel("scheduledTimerWithTimeInterval:target:selector:repeats:"),
+                sel("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"),
                 2.5f64,
                 self.delegate,
                 sel("autosaveTimerFired:"),
+                objc::null(),
                 false,
             );
             self.autosave_timer = timer;
@@ -1163,12 +1164,13 @@ pub fn run(initial: Option<PathBuf>) {
 
         if std::env::var_os("QUILL_SMOKE_FILE").is_some() {
             // Laisse à AppKit le temps de finir l'installation de la fenêtre.
-            let _: Id = send4(
+            let _: Id = send5(
                 class("NSTimer"),
-                sel("scheduledTimerWithTimeInterval:target:selector:repeats:"),
+                sel("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"),
                 1.5f64,
                 delegate,
                 sel("smokeCheck:"),
+                objc::null(),
                 false,
             );
         }
