@@ -46,7 +46,8 @@ pub const NS_ITALIC_FONT_MASK: usize = 1;
 pub const NS_BOLD_FONT_MASK: usize = 2;
 
 // Attributs de texte (symboles exportés par AppKit)
-#[link(name = "AppKit")]
+#[cfg_attr(target_os = "macos", link(name = "AppKit", kind = "framework"))]
+#[cfg_attr(not(target_os = "macos"), link(name = "AppKit"))]
 extern "C" {
     static NSFontAttributeName: Id;
     static NSForegroundColorAttributeName: Id;
@@ -409,7 +410,8 @@ pub fn show_about_panel() {
     }
 }
 
-#[link(name = "AppKit")]
+#[cfg_attr(target_os = "macos", link(name = "AppKit", kind = "framework"))]
+#[cfg_attr(not(target_os = "macos"), link(name = "AppKit"))]
 extern "C" {
     fn NSBeep();
 }
