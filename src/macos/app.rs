@@ -951,6 +951,7 @@ fn controller_class() -> Id {
             "c@:@",
         ),
         ("autosaveTimerFired:", cb_autosave_timer as *const _, "v@:@"),
+        ("smokeCheck:", cb_smoke_check as *const _, "v@:@"),
         (
             "newDocument:",
             cb_new_document as *const std::ffi::c_void,
