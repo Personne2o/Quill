@@ -2,6 +2,7 @@
 
 #![allow(non_snake_case)]
 
+use super::app::smoke_mark;
 use super::ns;
 use super::objc::{
     self, alloc, class, null, send0, send1, send2, send3, send4, Id, NSRect, NSSize,
@@ -94,10 +95,12 @@ fn attach_submenu(menu: Id, title: &str, key: &str, target: Id, sub: Id) -> Id {
 
 /// Construit la barre de menus complète et renvoie les éléments à état.
 pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
+    smoke_mark("menus: main_menu");
     let main_menu = new_menu("MainMenu");
     let app_name = "Quill";
 
     // --- Menu application -------------------------------------------------
+    smoke_mark("menus: app_menu");
     let app_menu = new_menu(app_name);
     push(
         app_menu,
@@ -151,6 +154,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
     push(main_menu, app_entry);
 
     // --- Fichier ----------------------------------------------------------
+    smoke_mark("menus: fichier");
     let file_menu = new_menu("Fichier");
     push(
         file_menu,
@@ -199,6 +203,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
     attach_submenu(main_menu, "Fichier", "", delegate, file_menu);
 
     // --- Édition ----------------------------------------------------------
+    smoke_mark("menus: edition");
     let edit_menu = new_menu("Édition");
     push(
         edit_menu,
@@ -250,6 +255,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
     );
     separator(edit_menu);
 
+    smoke_mark("menus: rechercher");
     let find_menu = submenu("Rechercher");
     let find_item = |title: &str, key: &str, mask: Option<usize>, tag: isize| {
         let entry = item(title, "performFindPanelAction:", key, mask, null());
@@ -279,6 +285,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
     );
     attach_submenu(edit_menu, "Rechercher", "", null(), find_menu);
 
+    smoke_mark("menus: orthographe");
     let spelling_menu = submenu("Orthographe");
     push(
         spelling_menu,
@@ -304,6 +311,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
     attach_submenu(main_menu, "Édition", "", null(), edit_menu);
 
     // --- Format -----------------------------------------------------------
+    smoke_mark("menus: format");
     let format_menu = new_menu("Format");
     let heading = |title: &str, key: &str, mask: usize, level: isize| {
         let entry = item(title, "applyHeading:", key, Some(mask), delegate);
@@ -325,6 +333,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
     push(format_menu, emphasis("Code", "k", MOD_COMMAND, 3));
     separator(format_menu);
 
+    smoke_mark("menus: police");
     let font_menu = submenu("Police");
     let mut family_items = [null(); 3];
     for (index, family) in [Family::Serif, Family::Sans, Family::Mono]
@@ -343,6 +352,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
     }
     attach_submenu(format_menu, "Police", "", delegate, font_menu);
 
+    smoke_mark("menus: taille");
     let size_menu = submenu("Taille du texte");
     push(
         size_menu,
@@ -407,6 +417,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
     attach_submenu(main_menu, "Format", "", null(), format_menu);
 
     // --- Présentation -----------------------------------------------------
+    smoke_mark("menus: presentation");
     let view_menu = new_menu("Présentation");
     let appearance_menu = submenu("Apparence");
     let mut appearance_items = [null(); 3];
@@ -454,6 +465,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
     attach_submenu(main_menu, "Présentation", "", null(), view_menu);
 
     // --- Fenêtre ----------------------------------------------------------
+    smoke_mark("menus: fenetre");
     let window_menu = new_menu("Fenêtre");
     push(
         window_menu,
@@ -480,6 +492,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
     attach_submenu(main_menu, "Fenêtre", "", null(), window_menu);
 
     // --- Aide -------------------------------------------------------------
+    smoke_mark("menus: aide");
     let help_menu = new_menu("Aide");
     push(
         help_menu,
@@ -505,6 +518,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
 /// Crée la fenêtre, la vue défilante et la vue texte.
 pub fn build_window(delegate: Id) -> (Id, Id, Id) {
     unsafe {
+        smoke_mark("window: alloc");
         let window = alloc("NSWindow");
         let frame = NSRect::new(0.0, 0.0, 1060.0, 780.0);
         let window: Id = send4(
@@ -541,9 +555,11 @@ pub fn build_window(delegate: Id) -> (Id, Id, Id) {
             ns::call0(window, "center");
         }
 
+        smoke_mark("window: contentView");
         let content: Id = ns::get_id(window, "contentView");
         let bounds = ns::view_bounds(content);
 
+        smoke_mark("window: scroll");
         let scroll = alloc("NSScrollView");
         let scroll: Id = send1(scroll, objc::sel("initWithFrame:"), bounds);
         ns::fill_superview(scroll);
@@ -552,6 +568,7 @@ pub fn build_window(delegate: Id) -> (Id, Id, Id) {
         ns::set_flag(scroll, "setDrawsBackground:", false);
         ns::set_int(scroll, "setBorderType:", NS_NO_BORDER as isize);
 
+        smoke_mark("window: layout-manager");
         let storage = objc::new_object("NSTextStorage");
         let layout = objc::new_object("NSLayoutManager");
         let container = alloc("NSTextContainer");

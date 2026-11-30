@@ -74,6 +74,22 @@ jobs:
             echo "::error::Quill s'est arrêté avec le code $code"
           fi
 
+      - name: Diagnostic des exceptions AppKit (lldb)
+        continue-on-error: true
+        run: |
+          set +e
+          timeout 120 lldb --batch \
+            -o 'breakpoint set -n objc_exception_throw' \
+            -o 'run' \
+            -o 'po $arg1' \
+            -o 'bt 14' \
+            -o 'quit' \
+            -- ./dist/Quill.app/Contents/MacOS/quill > /tmp/lldb.log 2>&1
+          echo "lldb code=$?"
+          grep -v '^\s*$' /tmp/lldb.log | head -60
+          esc=$(head -c 3500 /tmp/lldb.log | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
+          echo "::notice title=lldb::$esc"
+
       - name: Vérifier l'architecture du binaire
         run: |
           file dist/Quill.app/Contents/MacOS/quill

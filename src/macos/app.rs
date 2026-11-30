@@ -786,7 +786,12 @@ extern "C" fn cb_smoke_check(_this: Id, _cmd: objc::Sel, _timer: Id) {
         });
 
         if let Some(path) = std::env::var_os("QUILL_SMOKE_FILE") {
-            if let Err(err) = std::fs::write(&path, &report) {
+            if let Err(err) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .and_then(|mut file| std::io::Write::write_all(&mut file, report.as_bytes()))
+            {
                 eprintln!("[quill] rapport de démarrage non écrit : {err}");
             }
             eprintln!("[quill] rapport de démarrage :\n{report}");
@@ -1040,27 +1045,56 @@ fn new_controller() -> Id {
 // Démarrage
 // ---------------------------------------------------------------------------
 
+/// Trace d'avancement utilisée par la vérification de démarrage de la CI : chaque
+/// étape est ajoutée au fichier désigné par `QUILL_SMOKE_FILE`, ce qui permet de
+/// savoir jusqu'où le démarrage est allé quand AppKit lève une exception.
+pub fn smoke_mark(stage: &str) {
+    if let Some(path) = std::env::var_os("QUILL_SMOKE_FILE") {
+        use std::io::Write as _;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = writeln!(file, "stage={stage}");
+        }
+    }
+}
+
 pub fn run(initial: Option<PathBuf>) {
     unsafe {
         let _pool = objc::Pool::new();
 
+        smoke_mark("1 sharedApplication");
         let app: Id = send0(class("NSApplication"), sel("sharedApplication"));
+        smoke_mark("2 setActivationPolicy");
         let _: () = send1(app, sel("setActivationPolicy:"), 0isize); // Regular
 
+        smoke_mark("3 new_controller");
         let delegate = new_controller();
+        smoke_mark("4 setDelegate");
         let _: () = send1(app, sel("setDelegate:"), delegate);
 
+        smoke_mark("5 settings");
         let settings = Settings::load(&settings::config_path());
+        smoke_mark("6 menus");
         let menu = window::build_menus(app, delegate, &settings);
+        smoke_mark("7 appearance");
         window::apply_appearance(app, settings.appearance);
 
+        smoke_mark("8 window");
         let (window, scroll_view, text_view) = window::build_window(delegate);
+        smoke_mark("9 typography");
         window::configure_smart_typography(text_view, settings.smart_typography);
 
+        smoke_mark("10 styler");
         let mut styler = Styler::new(&settings);
         let base_font = styler.base_font();
+        smoke_mark("11 setFont");
         ns::set_id(text_view, "setFont:", base_font);
+        smoke_mark("12 update_inset");
         styler.update_inset(text_view);
+        smoke_mark("13 document");
 
         let (mut document, mut contents, mut load_error) = (
             Document::with_saved_text(WELCOME),
@@ -1077,6 +1111,7 @@ pub fn run(initial: Option<PathBuf>) {
             }
         }
 
+        smoke_mark("14 install");
         install(App {
             app,
             delegate,
@@ -1092,18 +1127,26 @@ pub fn run(initial: Option<PathBuf>) {
             last_len: 0,
         });
 
+        smoke_mark("15 set_text");
         with_app(|state| state.set_text(&contents));
+        smoke_mark("16 update_chrome");
         with_app(|state| state.update_chrome());
+        smoke_mark("17 finishLaunching-window");
 
         if let Some(message) = load_error {
             ns::alert("Impossible d'ouvrir ce fichier", &message, &["OK"]);
         }
 
         // Équivalent de ce que fait NSApplicationMain avant de lancer la boucle.
+        smoke_mark("18 finishLaunching");
         ns::call0(app, "finishLaunching");
+        smoke_mark("19 makeKeyAndOrderFront");
         let _: () = send1(window, sel("makeKeyAndOrderFront:"), objc::null());
+        smoke_mark("20 activate");
         let _: () = send1(app, sel("activateIgnoringOtherApps:"), true);
+        smoke_mark("21 focus");
         window::focus(text_view);
+        smoke_mark("22 timer");
 
         if std::env::var_os("QUILL_SMOKE_FILE").is_some() {
             // Laisse à AppKit le temps de finir l'installation de la fenêtre.
