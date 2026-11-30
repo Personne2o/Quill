@@ -90,11 +90,12 @@ jobs:
               "$bin" > "/tmp/$label.log" 2>&1 )
             code=$?
             { printf 'variante=%s code=%s\n' "$label" "$code"
-              cat "/tmp/$label.log" 2>/dev/null
-              cat "$f" 2>/dev/null
+              tail -n 12 "/tmp/$label.log" 2>/dev/null
+              printf '... (fin de la trace)\n'
+              tail -c 2200 "$f" 2>/dev/null
             } > "/tmp/$label.txt"
-            head -c 2500 "/tmp/$label.txt"
-            esc=$(head -c 2500 "/tmp/$label.txt" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
+            head -c 2600 "/tmp/$label.txt"
+            esc=$(head -c 2600 "/tmp/$label.txt" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
             echo "::notice title=demarrage-$label::$esc"
           }
           essai intel-manuel dist/Quill.app/Contents/MacOS/quill QUILL_NO_MANUAL_LAUNCH=0

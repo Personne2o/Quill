@@ -19,6 +19,7 @@ pub type Sel = *const c_void;
 #[link(name = "objc")]
 extern "C" {
     fn objc_getClass(name: *const c_char) -> Id;
+    fn sel_getName(selector: Sel) -> *const c_char;
     fn sel_registerName(name: *const c_char) -> Sel;
     fn objc_msgSend();
     #[cfg(target_arch = "x86_64")]
@@ -110,12 +111,36 @@ pub fn sel(name: &str) -> Sel {
 // Envoi de messages
 // ---------------------------------------------------------------------------
 
+/// Trace de diagnostic : désactivée sauf si `QUILL_SMOKE_FILE` est défini
+/// (voir `app::smoke_mark`). Elle enregistre chaque sélecteur envoyé pour
+/// savoir lequel lève une exception AppKit.
+fn smoke_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("QUILL_SMOKE_FILE").is_some())
+}
+
+fn trace_selector(selector: Sel) {
+    if !smoke_enabled() {
+        return;
+    }
+    let raw = unsafe { sel_getName(selector) };
+    let name = if raw.is_null() {
+        "<sélecteur nul>".to_string()
+    } else {
+        unsafe { std::ffi::CStr::from_ptr(raw) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    crate::macos::app::smoke_mark(&format!("send {name}"));
+}
+
 macro_rules! define_send {
     ($name:ident $(, $arg:ident : $ty:ident)*) => {
         /// Envoie un message Objective-C et renvoie `R`.
         #[allow(clippy::too_many_arguments)]
         #[inline]
         pub unsafe fn $name<R $(, $ty)*>(obj: Id, sel: Sel $(, $arg: $ty)*) -> R {
+            trace_selector(sel);
             let f: extern "C" fn(Id, Sel $(, $ty)*) -> R =
                 mem::transmute(objc_msgSend as *const ());
             f(obj, sel $(, $arg)*)
@@ -133,6 +158,7 @@ define_send!(send6, a: A, b: B, c: C, d: D, e: E, f: F);
 
 /// Message dont la valeur de retour est une `NSRect` (32 octets).
 pub unsafe fn send_rect0(obj: Id, sel: Sel) -> NSRect {
+    trace_selector(sel);
     let mut out = mem::MaybeUninit::<NSRect>::uninit();
     #[cfg(target_arch = "x86_64")]
     {
@@ -214,6 +240,9 @@ impl Default for Pool {
 /// Empêche qu'une panique Rust traverse une frontière Objective-C (ce qui
 /// ferait planter l'application sans explication).
 pub fn guard(label: &'static str, f: impl FnOnce()) {
+    if smoke_enabled() {
+        crate::macos::app::smoke_mark(&format!("guard {label}"));
+    }
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
     if let Err(err) = result {
         let message = err
