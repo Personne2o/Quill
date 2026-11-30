@@ -516,7 +516,7 @@ pub fn build_menus(app: Id, delegate: Id, settings: &Settings) -> MenuHandles {
 }
 
 /// Crée la fenêtre, la vue défilante et la vue texte.
-pub fn build_window(delegate: Id) -> (Id, Id, Id) {
+pub fn build_window() -> (Id, Id, Id) {
     unsafe {
         smoke_mark("window: alloc");
         let window = alloc("NSWindow");
@@ -544,16 +544,7 @@ pub fn build_window(delegate: Id) -> (Id, Id, Id) {
                 height: 420.0,
             },
         );
-        ns::set_id(window, "setDelegate:", delegate);
         ns::set_id(window, "setBackgroundColor:", ns::text_background_color());
-        let restored: bool = send1(
-            window,
-            objc::sel("setFrameAutosaveName:"),
-            ns::nsstr("QuillMainWindow"),
-        );
-        if !restored {
-            ns::call0(window, "center");
-        }
 
         smoke_mark("window: contentView");
         let content: Id = ns::get_id(window, "contentView");
@@ -632,7 +623,6 @@ pub fn build_window(delegate: Id) -> (Id, Id, Id) {
         ns::set_flag(text_view, "setSmartInsertDeleteEnabled:", true);
         ns::set_flag(text_view, "setDrawsBackground:", false);
         ns::set_flag(text_view, "setImportsGraphics:", false);
-        ns::set_id(text_view, "setDelegate:", delegate);
         if objc::responds_to(text_view, "setUsesAdaptiveColorMappingForDarkAppearance:") {
             ns::set_flag(
                 text_view,
@@ -650,6 +640,29 @@ pub fn build_window(delegate: Id) -> (Id, Id, Id) {
 }
 
 /// Applique les réglages de typographie intelligente à la vue texte.
+/// Branche la fenêtre et la zone de texte sur leur délégué, puis restaure la
+/// taille mémorisée. À n'appeler qu'une fois l'état de l'application installé :
+/// `setFrameAutosaveName:` peut, à lui seul, déclencher `windowDidResize:`
+/// (AppKit restaure la dernière position et notifie aussitôt).
+pub fn attach_controller(window: Id, text_view: Id, delegate: Id) {
+    unsafe {
+        smoke_mark("attach: delegue");
+        ns::set_id(window, "setDelegate:", delegate);
+        ns::set_id(text_view, "setDelegate:", delegate);
+
+        smoke_mark("attach: taille memorisee");
+        let restored: bool = send1(
+            window,
+            objc::sel("setFrameAutosaveName:"),
+            ns::nsstr("QuillMainWindow"),
+        );
+        if !restored {
+            ns::call0(window, "center");
+        }
+        smoke_mark("attach: fait");
+    }
+}
+
 pub fn configure_smart_typography(text_view: Id, enabled: bool) {
     for selector in [
         "setAutomaticQuoteSubstitutionEnabled:",

@@ -9,14 +9,17 @@ on:
 
 jobs:
   build-macos-intel:
-    # « macos-15 » est l'image GitHub x86_64 (Intel) ; « macos-15-arm64 » est la
-    # variante Apple Silicon. Si le label évolue, lancez le script localement.
+    # Les images GitHub « macos-15 » sont désormais Apple Silicon : le binaire
+    # Intel est donc produit par compilation croisée vers x86_64-apple-darwin,
+    # puis vérifié avec `lipo` avant publication.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
       - name: Installer Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
 
       - name: Tests de la logique
         run: |
@@ -46,8 +49,31 @@ jobs:
             exit $code
           fi
 
-      - name: Construire le bundle
-        run: ./scripts/bundle-macos.sh
+      - name: Construire le bundle Intel
+        run: ./scripts/bundle-macos.sh x86_64-apple-darwin
+
+      - name: Vérifier l'architecture du binaire
+        run: |
+          set +e
+          file dist/Quill.app/Contents/MacOS/quill
+          info=$(lipo -info dist/Quill.app/Contents/MacOS/quill)
+          echo "$info"
+          case "$info" in
+            *x86_64*) echo "✓ binaire Intel (x86_64)" ;;
+            *)
+              msg=$(printf 'le bundle ne contient pas de code x86_64 : %s' "$info")
+              esc=$(printf '%s' "$msg" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
+              echo "::error::$esc"
+              exit 1
+              ;;
+          esac
+
+      - name: Compilation native (pour le test de démarrage)
+        run: cargo build --release
+
+      - name: Rosetta (pour exécuter le binaire Intel)
+        continue-on-error: true
+        run: sudo softwareupdate --install-rosetta --agree-to-license
 
       - name: Test de démarrage (smoke test)
         continue-on-error: true
@@ -55,10 +81,13 @@ jobs:
           set +e
           echo "système : $(sw_vers -productVersion) $(uname -m), session : $(launchctl managername 2>/dev/null)"
           essai() {
-            label=$1; shift
-            f=$(mktemp); rm -f "$f"
+            label=$1
+            bin=$2
+            shift 2
+            f=$(mktemp)
+            rm -f "$f"
             ( export "$@" QUILL_SMOKE_FILE="$f" QUILL_SMOKE_EXIT=1
-              ./dist/Quill.app/Contents/MacOS/quill > "/tmp/$label.log" 2>&1 )
+              "$bin" > "/tmp/$label.log" 2>&1 )
             code=$?
             { printf 'variante=%s code=%s\n' "$label" "$code"
               cat "/tmp/$label.log" 2>/dev/null
@@ -68,8 +97,10 @@ jobs:
             esc=$(head -c 2500 "/tmp/$label.txt" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
             echo "::notice title=demarrage-$label::$esc"
           }
-          essai manuel QUILL_NO_MANUAL_LAUNCH=0
-          essai automatique QUILL_NO_MANUAL_LAUNCH=1
+          essai intel-manuel dist/Quill.app/Contents/MacOS/quill QUILL_NO_MANUAL_LAUNCH=0
+          essai intel-auto dist/Quill.app/Contents/MacOS/quill QUILL_NO_MANUAL_LAUNCH=1
+          essai natif-intel target/x86_64-apple-darwin/release/quill QUILL_NO_MANUAL_LAUNCH=0
+          essai natif-hote target/release/quill QUILL_NO_MANUAL_LAUNCH=0
 
       - name: Diagnostic des exceptions AppKit (lldb)
         continue-on-error: true
@@ -78,23 +109,14 @@ jobs:
           perl -e 'alarm 180; exec @ARGV' lldb --batch \
             -o 'breakpoint set -n objc_exception_throw' \
             -o 'breakpoint set -n __cxa_throw' \
-            -o 'breakpoint set -n _Unwind_RaiseException' \
             -o 'run' \
             -o 'thread backtrace' \
-            -o 'register read rdi rsi' \
-            -o 'continue' \
-            -o 'thread backtrace' \
             -o 'quit' \
-            -- ./dist/Quill.app/Contents/MacOS/quill > /tmp/lldb.log 2>&1
+            -- target/release/quill > /tmp/lldb.log 2>&1
           echo "lldb code=$?"
-          grep -v '^\s*$' /tmp/lldb.log | head -80
-          esc=$(head -c 3500 /tmp/lldb.log | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
+          grep -v '^\s*$' /tmp/lldb.log | head -60
+          esc=$(head -c 3000 /tmp/lldb.log | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
           echo "::notice title=lldb::$esc"
-
-      - name: Vérifier l'architecture du binaire
-        run: |
-          file dist/Quill.app/Contents/MacOS/quill
-          lipo -info dist/Quill.app/Contents/MacOS/quill
 
       - name: Publier l'archive
         uses: actions/upload-artifact@v4

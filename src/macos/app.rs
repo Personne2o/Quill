@@ -1083,7 +1083,7 @@ pub fn run(initial: Option<PathBuf>) {
         window::apply_appearance(app, settings.appearance);
 
         smoke_mark("8 window");
-        let (window, scroll_view, text_view) = window::build_window(delegate);
+        let (window, scroll_view, text_view) = window::build_window();
         smoke_mark("9 typography");
         window::configure_smart_typography(text_view, settings.smart_typography);
 
@@ -1127,6 +1127,11 @@ pub fn run(initial: Option<PathBuf>) {
             last_len: 0,
         });
 
+        // La fenêtre n'est branchée sur son délégué qu'ici : AppKit peut notifier
+        // un redimensionnement dès la restauration de la taille, et nos
+        // callbacks ont besoin de l'état.
+        window::attach_controller(window, text_view, delegate);
+
         smoke_mark("15 set_text");
         with_app(|state| state.set_text(&contents));
         smoke_mark("16 update_chrome");
@@ -1140,7 +1145,7 @@ pub fn run(initial: Option<PathBuf>) {
         // Équivalent de ce que fait NSApplicationMain avant de lancer la boucle.
         // `-run` appelle `finishLaunching` de lui-même ; l'appel explicite peut
         // être désactivé pour le diagnostic (QUILL_NO_MANUAL_LAUNCH).
-        if std::env::var_os("QUILL_NO_MANUAL_LAUNCH").is_none() {
+        if std::env::var("QUILL_NO_MANUAL_LAUNCH").as_deref() != Ok("1") {
             smoke_mark("18 finishLaunching");
             ns::call0(app, "finishLaunching");
         }
