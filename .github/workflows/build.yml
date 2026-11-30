@@ -78,15 +78,19 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          perl -e 'alarm 150; exec @ARGV' lldb --batch \
+          perl -e 'alarm 180; exec @ARGV' lldb --batch \
             -o 'breakpoint set -n objc_exception_throw' \
+            -o 'breakpoint set -n __cxa_throw' \
+            -o 'breakpoint set -n _Unwind_RaiseException' \
             -o 'run' \
-            -o 'po $arg1' \
-            -o 'bt 16' \
+            -o 'thread backtrace' \
+            -o 'register read rdi rsi' \
+            -o 'continue' \
+            -o 'thread backtrace' \
             -o 'quit' \
             -- ./dist/Quill.app/Contents/MacOS/quill > /tmp/lldb.log 2>&1
           echo "lldb code=$?"
-          grep -v '^\s*$' /tmp/lldb.log | head -60
+          grep -v '^\s*$' /tmp/lldb.log | head -80
           esc=$(head -c 3500 /tmp/lldb.log | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
           echo "::notice title=lldb::$esc"
 
