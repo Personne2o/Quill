@@ -1,0 +1,141 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-macos-intel:
+    # Les images GitHub « macos-15 » sont désormais Apple Silicon : le binaire
+    # Intel est donc produit par compilation croisée vers x86_64-apple-darwin,
+    # puis vérifié avec `lipo` avant publication.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+
+      - name: Tests de la logique
+        run: |
+          set +e
+          cargo test --verbose > /tmp/test.log 2>&1
+          code=$?
+          cat /tmp/test.log
+          if [ $code -ne 0 ]; then
+            python3 - <<'PY'
+          text = open("/tmp/test.log", errors="ignore").read()[-6000:]
+          print("::error::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+          PY
+            exit $code
+          fi
+
+      - name: Vérification de la couche AppKit
+        run: |
+          set +e
+          cargo check --features ffi-check --verbose > /tmp/check.log 2>&1
+          code=$?
+          cat /tmp/check.log
+          if [ $code -ne 0 ]; then
+            python3 - <<'PY'
+          text = open("/tmp/check.log", errors="ignore").read()[-6000:]
+          print("::error::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+          PY
+            exit $code
+          fi
+
+      - name: Construire le bundle Intel
+        run: ./scripts/bundle-macos.sh x86_64-apple-darwin
+
+      - name: Vérifier l'architecture du binaire
+        run: |
+          set +e
+          file dist/Quill.app/Contents/MacOS/quill
+          info=$(lipo -info dist/Quill.app/Contents/MacOS/quill)
+          echo "$info"
+          case "$info" in
+            *x86_64*) echo "✓ binaire Intel (x86_64)" ;;
+            *)
+              msg=$(printf 'le bundle ne contient pas de code x86_64 : %s' "$info")
+              esc=$(printf '%s' "$msg" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
+              echo "::error::$esc"
+              exit 1
+              ;;
+          esac
+
+      - name: Compilation native (pour le test de démarrage)
+        run: cargo build --release
+
+      - name: Rosetta (pour exécuter le binaire Intel)
+        continue-on-error: true
+        run: sudo softwareupdate --install-rosetta --agree-to-license
+
+      - name: Test de démarrage (smoke test)
+        run: |
+          set -u
+          echo "système : $(sw_vers -productVersion) $(uname -m), session : $(launchctl managername 2>/dev/null)"
+          echecs=0
+          resume=""
+
+          verifier() {
+            label=$1
+            bin=$2
+            attendu=$3
+            shift 3
+            f=$(mktemp)
+            rm -f "$f"
+            ( export "$@" QUILL_SMOKE_FILE="$f" QUILL_SMOKE_EXIT=1
+              "$bin" > "/tmp/$label.log" 2>&1 )
+            code=$?
+            ok=1
+            grep -q '^phase=alive$' "$f" 2>/dev/null || ok=0
+            grep -q '^window=1$' "$f" 2>/dev/null || ok=0
+            grep -q '^text_view=1$' "$f" 2>/dev/null || ok=0
+            [ "$code" -eq 0 ] || ok=0
+
+            if [ "$attendu" = "obligatoire" ] && [ $ok -ne 1 ]; then
+              echecs=$((echecs + 1))
+            fi
+
+            resume="${resume}${label} : code=${code} demarrage=$([ $ok -eq 1 ] && echo OK || echo ÉCHEC)\n"
+            echo "--- $label (code=$code, démarrage=$([ $ok -eq 1 ] && echo OK || echo ÉCHEC)) ---"
+            tail -n 6 "/tmp/$label.log" 2>/dev/null
+            grep -v '^stage=' "$f" 2>/dev/null || true
+          }
+
+          verifier natif-hote target/release/quill obligatoire
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            verifier intel-bundle dist/Quill.app/Contents/MacOS/quill obligatoire
+            verifier intel-cible target/x86_64-apple-darwin/release/quill obligatoire
+          else
+            verifier intel-bundle dist/Quill.app/Contents/MacOS/quill indicatif
+            echo "::warning::Rosetta indisponible : binaire Intel non exécuté sur ce runner"
+          fi
+          verifier natif-auto target/release/quill obligatoire QUILL_NO_MANUAL_LAUNCH=1
+
+          printf '%b' "$resume"
+          esc=$(printf '%b' "$resume" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
+          echo "::notice title=Tests de démarrage::$esc"
+
+          if [ "$echecs" -ne 0 ]; then
+            echo "::error::$echecs test(s) de démarrage en échec"
+            exit 1
+          fi
+          echo "✓ Quill démarre, construit sa fenêtre et quitte proprement"
+
+      - name: Publier l'archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: Quill-macos-x86_64
+          path: dist/Quill-*.zip
+
+      - name: Joindre à la release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Quill-*.zip
