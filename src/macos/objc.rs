@@ -29,6 +29,7 @@ extern "C" {
     fn objc_allocateClassPair(superclass: Id, name: *const c_char, extra_bytes: usize) -> Id;
     fn objc_registerClassPair(cls: Id);
     fn class_addMethod(cls: Id, name: Sel, imp: *const c_void, types: *const c_char) -> bool;
+    fn objc_setExceptionPreprocessor(preprocessor: Option<extern "C" fn(Id) -> Id>);
 }
 
 // ---------------------------------------------------------------------------
@@ -252,6 +253,43 @@ pub fn guard(label: &'static str, f: impl FnOnce()) {
             .unwrap_or_else(|| "panique inconnue".to_string());
         eprintln!("[quill] erreur interne dans {label} : {message}");
     }
+}
+
+/// Journalise le nom et la raison de chaque exception Objective-C levée.
+///
+/// AppKit abandonne le processus dès qu'une exception traverse une frame Rust ;
+/// ce préprocesseur (branché sur le runtime) écrit au moins la cause sur la
+/// sortie d'erreur, ce qui rend le diagnostic possible en intégration continue.
+pub fn install_exception_logger() {
+    unsafe { objc_setExceptionPreprocessor(Some(log_exception)) }
+}
+
+extern "C" fn log_exception(exception: Id) -> Id {
+    // Aucune opération faillible ici : on ne doit pas paniquer dans un callback
+    // du runtime.
+    unsafe {
+        let name = describe(exception, "name");
+        let reason = describe(exception, "reason");
+        eprintln!("[quill] exception Objective-C : {name} — {reason}");
+    }
+    exception
+}
+
+unsafe fn describe(obj: Id, selector: &str) -> String {
+    if obj.is_null() {
+        return String::from("<nul>");
+    }
+    let value: Id = send0(obj, sel(selector));
+    if value.is_null() {
+        return String::from("<nul>");
+    }
+    let utf8: *const c_char = send0(value, sel("UTF8String"));
+    if utf8.is_null() {
+        return String::from("<illisible>");
+    }
+    std::ffi::CStr::from_ptr(utf8)
+        .to_string_lossy()
+        .into_owned()
 }
 
 pub fn retain(obj: Id) -> Id {

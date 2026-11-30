@@ -1065,6 +1065,10 @@ pub fn run(initial: Option<PathBuf>) {
     unsafe {
         let _pool = objc::Pool::new();
 
+        if std::env::var_os("QUILL_SMOKE_FILE").is_some() {
+            objc::install_exception_logger();
+        }
+
         smoke_mark("1 sharedApplication");
         let app: Id = send0(class("NSApplication"), sel("sharedApplication"));
         smoke_mark("2 setActivationPolicy");

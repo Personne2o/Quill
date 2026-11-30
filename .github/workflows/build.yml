@@ -92,7 +92,7 @@ jobs:
             { printf 'variante=%s code=%s\n' "$label" "$code"
               tail -n 12 "/tmp/$label.log" 2>/dev/null
               printf '... (fin de la trace)\n'
-              tail -c 2200 "$f" 2>/dev/null
+              tail -n 25 "$f" 2>/dev/null
             } > "/tmp/$label.txt"
             head -c 2600 "/tmp/$label.txt"
             esc=$(head -c 2600 "/tmp/$label.txt" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
@@ -103,20 +103,19 @@ jobs:
           essai natif-intel target/x86_64-apple-darwin/release/quill QUILL_NO_MANUAL_LAUNCH=0
           essai natif-hote target/release/quill QUILL_NO_MANUAL_LAUNCH=0
 
-      - name: Diagnostic des exceptions AppKit (lldb)
+      - name: Diagnostic des levées d'exception (lldb)
         continue-on-error: true
         run: |
           set +e
-          perl -e 'alarm 180; exec @ARGV' lldb --batch \
-            -o 'breakpoint set -n objc_exception_throw' \
-            -o 'breakpoint set -n __cxa_throw' \
+          perl -e 'alarm 120; exec @ARGV' lldb --batch \
+            -o 'breakpoint set -r "cxa_throw|objc_exception_throw"' \
             -o 'run' \
             -o 'thread backtrace' \
             -o 'quit' \
             -- target/release/quill > /tmp/lldb.log 2>&1
           echo "lldb code=$?"
-          grep -v '^\s*$' /tmp/lldb.log | head -60
-          esc=$(head -c 3000 /tmp/lldb.log | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
+          grep -v '^\s*$' /tmp/lldb.log | head -50
+          esc=$(head -c 2800 /tmp/lldb.log | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
           echo "::notice title=lldb::$esc"
 
       - name: Publier l'archive
